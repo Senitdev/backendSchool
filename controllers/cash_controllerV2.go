@@ -364,36 +364,47 @@ func GetCashSummary(c *gin.Context) {
 	if !exists || schema == nil || schema == "" {
 		schema = "school_espoir"
 	}
+
 	type CashSummary struct {
-		PendingComptableTotal float64 `json:"pending_comptable_total"` // Fonds chez les comptables non encore validés
-		IntendanceCashTotal   float64 `json:"intendance_cash_total"`   // Liquide en possession de l'intendant
-		BankTotal             float64 `json:"bank_total"`              // Total déposé en banque
+		PendingComptableTotal float64 `json:"pending_comptable_total"`   // Fonds chez les comptables non encore validés
+		IntendanceCashTotal   float64 `json:"intendance_cash_total"`     // Liquide RÉEL en possession de l'intendant
+		IntendanceExpenses    float64 `json:"intendance_expenses_total"` // Total des dépenses petite caisse (optionnel mais utile !)
+		BankTotal             float64 `json:"bank_total"`                // Total déposé en banque
 	}
 
 	var summary CashSummary
 
-	// Total en attente de validation
+	// 1. Total en attente de validation
 	queryPending := fmt.Sprintf(`
 		SELECT COALESCE(SUM(amount), 0) FROM %s.cash_transfers 
 		WHERE transfer_type = 'COMPTABLE_TO_INTENDANT' AND status = 'PENDING'
 	`, schema)
 	db.Raw(queryPending).Scan(&summary.PendingComptableTotal)
 
-	// Solde Caisse Intendance (Reçu des comptables - Déposé en banque)
-	queryIntendance := fmt.Sprintf(`
-		SELECT 
-			COALESCE(SUM(CASE WHEN transfer_type = 'COMPTABLE_TO_INTENDANT' AND status = 'VALIDATED' THEN amount ELSE 0 END), 0) -
-			COALESCE(SUM(CASE WHEN transfer_type = 'INTENDANT_TO_BANQUE' THEN amount ELSE 0 END), 0)
-		FROM %s.cash_transfers
+	// 2. Total des dépenses effectuées par l'intendance
+	queryExpenses := fmt.Sprintf(`
+		SELECT COALESCE(SUM(amount), 0) FROM %s.expenses 
+		WHERE source_cash = 'INTENDANCE'
 	`, schema)
-	db.Raw(queryIntendance).Scan(&summary.IntendanceCashTotal)
+	db.Raw(queryExpenses).Scan(&summary.IntendanceExpenses)
 
-	// Total versé en Banque
+	// 3. Total versé en Banque (seuls les transferts VALIDATED comptent)
 	queryBank := fmt.Sprintf(`
 		SELECT COALESCE(SUM(amount), 0) FROM %s.cash_transfers 
-		WHERE transfer_type = 'INTENDANT_TO_BANQUE'
+		WHERE transfer_type = 'INTENDANT_TO_BANQUE' AND status = 'VALIDATED'
 	`, schema)
 	db.Raw(queryBank).Scan(&summary.BankTotal)
+
+	// 4. Solde Caisse Intendance = (Reçu Validé) - (Déposé en Banque) - (Dépenses Petite Caisse)
+	var totalReceived float64
+	queryReceived := fmt.Sprintf(`
+		SELECT COALESCE(SUM(amount), 0) FROM %s.cash_transfers 
+		WHERE transfer_type = 'COMPTABLE_TO_INTENDANT' AND status = 'VALIDATED'
+	`, schema)
+	db.Raw(queryReceived).Scan(&totalReceived)
+
+	// Calcul du solde liquide réel
+	summary.IntendanceCashTotal = totalReceived - (summary.BankTotal + summary.IntendanceExpenses)
 
 	c.JSON(http.StatusOK, summary)
 }

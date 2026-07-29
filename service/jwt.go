@@ -7,21 +7,23 @@ import (
 )
 
 // Clé secrète de signature (à mettre idéalement dans ton fichier .env)
-var jwtSecretKey = []byte("ton_secret_jwt_ultra_securise_pour_le_senegal")
+var jwtSecretKey = []byte("ton_secret_jwt_ultra_securise_pour_le_senegal2026@1")
 
 type CustomClaims struct {
 	UserID   uint   `json:"user_id"`
 	Email    string `json:"email"`
 	TenantID string `json:"tenant_id"` // Crucial pour que Next.js sache quel schéma attaquer
+	Role     string `json:"role"`
 	jwt.RegisteredClaims
 }
 
 // GenerateToken crée un jeton JWT valide pour 24 heures
-func GenerateToken(userID uint, email string, tenantID string) (string, error) {
+func GenerateToken(userID uint, email string, tenantID string, role string) (string, error) {
 	claims := CustomClaims{
 		UserID:   userID,
 		Email:    email,
 		TenantID: tenantID,
+		Role:     role,
 		RegisteredClaims: jwt.RegisteredClaims{
 			ExpiresAt: jwt.NewNumericDate(time.Now().Add(24 * time.Hour)),
 			IssuedAt:  jwt.NewNumericDate(time.Now()),

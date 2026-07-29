@@ -16,12 +16,14 @@ type CreateUserDTO struct {
 	FullName string `json:"full_name" binding:"required"`
 	Password string `json:"password" binding:"required,min=6"`
 	RoleID   uint   `json:"role_id" binding:"required"`
+	Role     string `json:"role" binding:"required"`
+	TenantId string `json:"tenant_id"`
 }
 
 // UpdateUserDTO permet de modifier le rôle ou le mot de passe
 type UpdateUserDTO struct {
 	FullName string `json:"full_name"`
-	RoleID   uint   `json:"role_id"`
+	Role     string `json:"role"`
 	Password string `json:"password"` // Optionnel : uniquement si on souhaite modifier le mot de passe
 }
 
@@ -58,19 +60,39 @@ func CreateUser(c *gin.Context) {
 	}
 
 	// 2. Insérer l'utilisateur dans le schéma tenant
-	insertQuery := fmt.Sprintf(`
-		INSERT INTO %s.users (username, email, full_name, password_hash, role_id, created_at, updated_at) 
-		VALUES (?, ?, ?, ?, ?, NOW(), NOW())
+	/*insertQuery := fmt.Sprintf(`
+		INSERT INTO %s.users (username, email, full_name, password_hash, role_id,role, created_at, updated_at)
+		VALUES (?, ?, ?, ?, ?,?, NOW(), NOW())
 		RETURNING id
-	`, schema)
-
+	`, schema)*/
+	insertQuery := fmt.Sprintf(`
+    INSERT INTO %s.users (username, email, full_name, password_hash, role_id, tenant_id,role,created_at, updated_at) 
+    VALUES (?, ?, ?, ?, ?, ?, ?,NOW(), NOW())
+    RETURNING id
+`, schema)
 	var newUserID uint
-	err = db.Raw(insertQuery, dto.Username, dto.Email, dto.FullName, string(hashedPassword), dto.RoleID).Scan(&newUserID).Error
+	err = db.Raw(
+		insertQuery,
+		dto.Username,
+		dto.Email,
+		dto.FullName,
+		string(hashedPassword),
+		dto.RoleID, // correspond à role_id
+		dto.TenantId,
+		dto.Role, // correspond à role
+	).Scan(&newUserID).Error
 	if err != nil {
 		c.JSON(http.StatusInternalServerError, gin.H{"error": "Erreur lors de la création (email ou nom d'utilisateur déjà existant)"})
 		return
 	}
-
+	/*
+		var newUserID uint
+		err = db.Raw(insertQuery, dto.Username, dto.Email, dto.FullName, string(hashedPassword), dto.Role, dto.RoleID).Scan(&newUserID).Error
+		if err != nil {
+			c.JSON(http.StatusInternalServerError, gin.H{"error": "Erreur lors de la création (email ou nom d'utilisateur déjà existant)"})
+			return
+		}
+	*/
 	c.JSON(http.StatusCreated, gin.H{
 		"message": "Utilisateur créé avec succès",
 		"user_id": newUserID,
@@ -88,9 +110,9 @@ func GetUsers(c *gin.Context) {
 
 	var users []UserResponse
 	query := fmt.Sprintf(`
-		SELECT u.id, u.username, u.email, u.full_name, u.role_id, COALESCE(r.name, 'Sans rôle') AS role_name
+		SELECT u.id, u.username, u.email, u.full_name, u.role_id, u.role,COALESCE(r.name, 'Sans rôle') AS role_name
 		FROM %s.users u
-		LEFT JOIN %s.roles r ON r.id = u.role_id
+		LEFT JOIN %s.roles r ON r.name = u.role
 		ORDER BY u.id DESC
 	`, schema, schema)
 
@@ -130,12 +152,12 @@ func UpdateUser(c *gin.Context) {
 	updateQuery := fmt.Sprintf(`
 		UPDATE %s.users 
 		SET full_name = COALESCE(NULLIF(?, ''), full_name),
-		    role_id = COALESCE(NULLIF(?, 0), role_id),
+			role = COALESCE(NULLIF(?, ''), role),
 		    updated_at = NOW()
 		WHERE id = ?
 	`, schema)
 
-	if err := db.Exec(updateQuery, dto.FullName, dto.RoleID, userID).Error; err != nil {
+	if err := db.Exec(updateQuery, dto.FullName, dto.Role, userID).Error; err != nil {
 		c.JSON(http.StatusInternalServerError, gin.H{"error": "Erreur lors de la mise à jour"})
 		return
 	}
