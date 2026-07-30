@@ -113,17 +113,18 @@ func main() {
 		schoolSpace.POST("/teachers", controllers.CreateTeacher)
 		// Emploi du Temps (Gestion par le secrétariat / admin)
 		schoolSpace.POST("/courses", controllers.CreateCourse)
+		schoolSpace.GET("/enseignant/courses/:courseId/students", controllers.GetCourseStudents)
 		schoolSpace.DELETE("/courses/:course_id", controllers.DeleteCourse)
 		// 2. CONSULTATION COMMUNE (CLASSE)
 		// Consultation de son planning propre & élèves
 		schoolSpace.GET("/teacher/schedule", controllers.GetTeacherSchedule)
 		schoolSpace.GET("/classes/:class_id/students", controllers.GetClassStudents)
-		schoolSpace.GET("/schedule/class/:class_id", controllers.GetClassSchedule)
+		schoolSpace.GET("/schedule/class/:class_id/:academic_year", controllers.GetClassSchedule)
 		//cahier et text, Appel
-		schoolSpace.POST("/teacher/textbook", controllers.SaveTextbookEntry)          //Enregistrer ou mettre à jour le cahier de texte d'une séance.
-		schoolSpace.GET("/teacher/textbook/:course_id", controllers.GetTextbookEntry) //Récupérer le contenu du cahier de texte pour un cours donné..
-		schoolSpace.POST("/teacher/attendance", controllers.SubmitAttendance)         //Valider l'appel de toute la classe pour une séance.
-		schoolSpace.GET("/attendance/:course_id", controllers.GetCourseAttendance)    //Récupérer la liste des présences déjà saisies pour une séance.
+		schoolSpace.POST("/teacher/textbook", controllers.SaveTextbookEntry)             //Enregistrer ou mettre à jour le cahier de texte d'une séance.
+		schoolSpace.GET("/enseignant/textbook/:course_id", controllers.GetTextbookEntry) //Récupérer le contenu du cahier de texte pour un cours donné..
+		schoolSpace.POST("/enseignant/attendance", controllers.SubmitAttendance)         //Valider l'appel de toute la classe pour une séance.
+		schoolSpace.GET("/attendance/:course_id", controllers.GetCourseAttendance)       //Récupérer la liste des présences déjà saisies pour une séance.
 		configGroup := schoolSpace.Group("/config")
 
 		{

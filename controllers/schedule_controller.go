@@ -11,12 +11,13 @@ import (
 
 // --- DTOs ---
 type CreateCourseInput struct {
-	ClassID   string    `json:"class_id" binding:"required"`
-	SubjectID string    `json:"subject_id" binding:"required"`
-	TeacherID string    `json:"teacher_id" binding:"required"`
-	RoomName  string    `json:"room_name"`
-	StartTime time.Time `json:"start_time" binding:"required"` // Ex: "2026-07-29T08:00:00Z"
-	EndTime   time.Time `json:"end_time" binding:"required"`   // Ex: "2026-07-29T10:00:00Z"
+	ClassID      string    `json:"class_id" binding:"required"`
+	SubjectID    string    `json:"subject_id" binding:"required"`
+	TeacherID    string    `json:"teacher_id" binding:"required"`
+	RoomName     string    `json:"room_name"`
+	StartTime    time.Time `json:"start_time" binding:"required"` // Ex: "2026-07-29T08:00:00Z"
+	EndTime      time.Time `json:"end_time" binding:"required"`   // Ex: "2026-07-29T10:00:00Z"
+	AcademicYear string    `json:"academic_year"`
 }
 
 type CourseItem struct {
@@ -42,7 +43,7 @@ func CreateCourse(c *gin.Context) {
 		c.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})
 		return
 	}
-
+	fmt.Printf("PAYLOAD RECU %v", input)
 	schema, exists := c.Get("school_schema")
 	if !exists {
 		schema = "school_espoir"
@@ -57,13 +58,13 @@ func CreateCourse(c *gin.Context) {
 	targetTable := fmt.Sprintf("%s.courses", schema)
 
 	query := fmt.Sprintf(`
-		INSERT INTO %s (class_id, subject_id, teacher_id, room_name, start_time, end_time, created_at)
-		VALUES (?, ?, ?, ?, ?, ?, NOW())
+		INSERT INTO %s (class_id, subject_id, teacher_id, room_name, start_time, end_time, created_at,academic_year)
+		VALUES (?, ?, ?, ?, ?, ?, NOW(),?)
 		RETURNING id
 	`, targetTable)
 
 	var newID string
-	err := db.Raw(query, input.ClassID, input.SubjectID, input.TeacherID, input.RoomName, input.StartTime, input.EndTime).Scan(&newID).Error
+	err := db.Raw(query, input.ClassID, input.SubjectID, input.TeacherID, input.RoomName, input.StartTime, input.EndTime, input.AcademicYear).Scan(&newID).Error
 
 	if err != nil {
 		c.JSON(http.StatusInternalServerError, gin.H{"error": fmt.Sprintf("Erreur lors de la création du cours: %s", err.Error())})
@@ -81,6 +82,7 @@ func CreateCourse(c *gin.Context) {
 func GetClassSchedule(c *gin.Context) {
 	db := middleware.GetDB(c)
 	classID := c.Param("class_id")
+	academicYear := c.Param("academic_year")
 
 	schema, exists := c.Get("school_schema")
 	if !exists {
@@ -103,12 +105,12 @@ func GetClassSchedule(c *gin.Context) {
 			JOIN %s.classes cl ON co.class_id = cl.id
 			JOIN %s.subjects su ON co.subject_id = su.id
 			LEFT JOIN %s.teachers t ON co.teacher_id = t.id
-			WHERE co.class_id = ?
+			WHERE co.class_id = ? AND co.academic_year = ?
 			ORDER BY co.start_time ASC
 		`, schema, schema, schema, schema)
 
 	var courses []CourseItem
-	if err := db.Raw(query, classID).Scan(&courses).Error; err != nil {
+	if err := db.Raw(query, classID, academicYear).Scan(&courses).Error; err != nil {
 		c.JSON(http.StatusInternalServerError, gin.H{"error": "Erreur lors de la récupération de l'emploi du temps de la classe"})
 		return
 	}

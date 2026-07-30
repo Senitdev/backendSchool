@@ -148,16 +148,16 @@ func SubmitAttendance(c *gin.Context) {
 	// Récupérer l'ID de l'enseignant connecté depuis le JWT / Context
 	recordedBy := c.GetString("user_id")
 	if recordedBy == "" {
-		recordedBy = c.GetString("sub") // Selon ton middleware auth
+		recordedBy = c.GetString("userEmail") // Selon ton middleware auth
 	}
 
 	targetTable := fmt.Sprintf("%s.attendances", schema)
 
 	// Transaction pour garantir l'enregistrement atomique de la classe
-	tx := db.Begin()
+	//tx := db.Begin()
 	defer func() {
 		if r := recover(); r != nil {
-			tx.Rollback()
+			//		tx.Rollback()
 		}
 	}()
 
@@ -173,14 +173,14 @@ func SubmitAttendance(c *gin.Context) {
 	`, targetTable)
 
 	for _, rec := range input.Records {
-		if err := tx.Exec(upsertQuery, input.CourseID, rec.StudentID, rec.Status, rec.Comment, recordedBy).Error; err != nil {
-			tx.Rollback()
+		if err := db.Exec(upsertQuery, input.CourseID, rec.StudentID, rec.Status, rec.Comment, recordedBy).Error; err != nil {
+			db.Rollback()
 			c.JSON(http.StatusInternalServerError, gin.H{"error": fmt.Sprintf("Erreur lors de l'enregistrement de l'élève %s: %s", rec.StudentID, err.Error())})
 			return
 		}
 	}
 
-	if err := tx.Commit().Error; err != nil {
+	if err := db.Commit().Error; err != nil {
 		c.JSON(http.StatusInternalServerError, gin.H{"error": "Erreur lors de la validation de la transaction"})
 		return
 	}
@@ -230,6 +230,7 @@ type TeacherScheduleItem struct {
 	StartTime   time.Time `json:"start_time"`
 	EndTime     time.Time `json:"end_time"`
 	RoomName    string    `json:"room_name"`
+	ID          string    `json:"id"`
 }
 
 // GET /api/v1/teacher/schedule?date=2026-07-29
@@ -347,4 +348,73 @@ func GetClassStudents(c *gin.Context) {
 	}
 
 	c.JSON(http.StatusOK, students)
+}
+
+// GET /api/v1/teacher/courses/:course_id/students
+// Récupère les élèves du cours concerné ET leurs présences déjà enregistrées
+// --- Structures pour les réponses d'appel par cours ---
+type StudentItem struct {
+	ID        string `json:"id"`
+	FirstName string `json:"first_name"`
+	LastName  string `json:"last_name"`
+}
+
+type CourseStudentsResponse struct {
+	Students    []StudentItem     `json:"students"`
+	Attendances map[string]string `json:"attendances"`
+}
+
+func GetCourseStudents(c *gin.Context) {
+	db := middleware.GetDB(c)
+	courseID := c.Param("courseId")
+	fmt.Println("Le course id recu", courseID)
+	schema, exists := c.Get("school_schema")
+	if !exists {
+		schema = "school_espoir"
+	}
+
+	// 1. Récupération des élèves inscrits dans la classe liée à ce cours
+	var students []StudentItem
+	studentsQuery := fmt.Sprintf(`
+		SELECT s.id, s.first_name, s.last_name
+		FROM %s.students s
+		JOIN %s.inscriptions i ON i.student_id = s.id
+		JOIN %s.courses co ON co.class_id = i.class_id
+		WHERE co.id = ?
+		ORDER BY s.last_name ASC, s.first_name ASC
+	`, schema, schema, schema)
+
+	if err := db.Raw(studentsQuery, courseID).Scan(&students).Error; err != nil {
+		c.JSON(http.StatusInternalServerError, gin.H{"error": fmt.Sprintf("Erreur lors de la récupération des élèves: %s", err.Error())})
+		return
+	}
+
+	if students == nil {
+		students = []StudentItem{}
+	}
+
+	// 2. Récupération des présences déjà enregistrées pour ce cours
+	type AttendanceRow struct {
+		StudentID string `json:"student_id"`
+		Status    string `json:"status"`
+	}
+
+	var attendanceRows []AttendanceRow
+	attendanceQuery := fmt.Sprintf(`
+		SELECT student_id, status 
+		FROM %s.attendances 
+		WHERE course_id = ?
+	`, schema)
+
+	_ = db.Raw(attendanceQuery, courseID).Scan(&attendanceRows).Error
+
+	attendancesMap := make(map[string]string)
+	for _, row := range attendanceRows {
+		attendancesMap[row.StudentID] = row.Status
+	}
+
+	c.JSON(http.StatusOK, CourseStudentsResponse{
+		Students:    students,
+		Attendances: attendancesMap,
+	})
 }
